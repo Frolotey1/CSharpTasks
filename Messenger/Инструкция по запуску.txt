@@ -1,7 +1,7 @@
 Echo-сервер с клиентом :
 
 dotnet run --project Messenger.Server -- server
-dotnet run --project Messenger.Server -- client
+dotnet run --project Messenger.Server -- client 127.0.0.1
 
 Многопользовательский чат с сервисом: 
 
