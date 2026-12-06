@@ -1,0 +1,22 @@
+Echo-сервер с клиентом :
+
+dotnet run --project Messenger.Server -- server
+dotnet run --project Messenger.Server -- client
+
+Многопользовательский чат с сервисом: 
+
+dotnet run --project Messenger.Server -- chat-server
+dotnet run --project Messenger.Server -- chat-client 127.0.0.1 example
+
+Поиск сервера в сети:
+
+dotnet run --project Messenger.Server -- udp-server
+dotnet run --project Messenger.Server -- discover-client
+
+Кто онлайн:
+
+dotnet run --project Messenger.Server -- presence-client 127.0.0.1 example
+
+Полный сервер, запуск с TCP-чатом:
+
+dotnet run --project Messenger.Server -- full-server
