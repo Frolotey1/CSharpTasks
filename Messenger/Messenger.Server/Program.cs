@@ -38,4 +38,12 @@ switch (args[0])
 
         await Task.WhenAll(chatServerTask, udpServerTask);
         break;
+    case "http-server":
+        HttpApiServer httpApiServer = new HttpApiServer(8080);
+        await httpApiServer.StartAsync();
+        break;
+    case "http-client":
+        HttpApiClient httpApiClient = new HttpApiClient("http://localhost:8080");
+        await httpApiClient.RunAsync();
+        break;
 }
