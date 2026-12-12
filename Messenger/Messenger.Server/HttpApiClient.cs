@@ -27,7 +27,14 @@ public class HttpApiClient
 
     public async Task RunAsync()
     {
-        string[] menu = ["1) Регистрация","2) Авторизация","3) Меню пользователей","0) Выход"];
+        string[] menu = ["1) Регистрация",
+                         "2) Авторизация",
+                         "3) Меню пользователей",
+                         "4) Вывести пользователя по ID",
+                         "5) Удалить пользователя по ID",
+                         "6) Поиск пользователя по имени",
+                         "0) Выход"];
+
         string result = string.Join("\n",menu);
 
         while(true)
@@ -62,6 +69,15 @@ public class HttpApiClient
                         break;
                     case "3":
                         await GetUsersAsync();
+                        break;
+                    case "4":
+                        await GetUserByIdAsync();
+                        break;
+                    case "5":
+                        await DeleteUserByIdAsync();
+                        break;
+                    case "6":
+                        await SearchUsersAsync();
                         break;
                     default:
                         Console.WriteLine("Неизвестное действие!");
@@ -139,7 +155,7 @@ public class HttpApiClient
             return;
         }
 
-        var response = await _httpClient.GetAsync("/api/auth/users");
+        var response = await _httpClient.GetAsync("/api/users");
 
         if(response.IsSuccessStatusCode)
         {
@@ -158,6 +174,103 @@ public class HttpApiClient
         } else
         {
             await PrintErrorAsync(response);
+        }
+    }
+
+    private async Task SearchUsersAsync()
+    {
+        if (string.IsNullOrEmpty(_token))
+        {
+            Console.WriteLine("Вы не авторизованы. Нажмите 2 для авторизации!");
+            return;
+        }
+
+        Console.Write("Введите подстроку для поиска (например, 'an'): ");
+        string? search = Console.ReadLine();
+
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            Console.WriteLine("Вы не ввели строку для поиска!");
+            return;
+        }
+
+        var response = await _httpClient.GetAsync($"/api/users?search={search}");
+
+        if (response.IsSuccessStatusCode)
+        {
+            List<UserDto>? users = await response.Content.ReadFromJsonAsync<List<UserDto>>();
+
+            if (users is null || users.Count == 0)
+            {
+                Console.WriteLine("Пользователи по вашему запросу не найдены.");
+                return;
+            }
+
+            Console.WriteLine("Найденные пользователи:");
+            foreach (var user in users)
+            {
+                Console.WriteLine($"Имя пользователя: {user.Username} | ID: {user.Id}");
+            }
+        }
+        else
+        {
+            await PrintErrorAsync(response);
+        }
+    }
+
+    private async Task GetUserByIdAsync() 
+    {
+        if(string.IsNullOrEmpty(_token))
+        {
+            Console.WriteLine("Вы не авторизованы. Нажмите 2 для авторизации!");
+            return;
+        }
+
+        Console.WriteLine("ID пользователя: ");
+        int id = int.TryParse(Console.ReadLine(), out int getId) ? getId : -1;
+
+        if(id == -1)
+        {
+            Console.WriteLine("Не удалось распознать ID пользователя!");
+            return;
+        }
+
+        var response = await _httpClient.GetAsync($"/api/users/{id}");
+
+        if(response.IsSuccessStatusCode)
+        {
+            UserDto? user = await response.Content.ReadFromJsonAsync<UserDto>();
+
+            Console.WriteLine($"Имя пользователя: {user!.Username} | ID: {user!.Id}");
+        }
+    }
+
+    private async Task DeleteUserByIdAsync()
+    {
+        if(string.IsNullOrEmpty(_token))
+        {
+            Console.WriteLine("Вы не авторизованы. Нажмите 2 для авторизации!");
+            return;
+        }
+
+        Console.WriteLine("ID пользователя: ");
+        int id = int.TryParse(Console.ReadLine(), out int getId) ? getId : -1;
+
+        if (id == -1)
+        {
+            Console.WriteLine("Не удалось распознать ID пользователя!");
+            return;
+        }
+
+        var response = await _httpClient.DeleteAsync($"/api/users/{id}");
+
+        if (response.IsSuccessStatusCode)
+        {
+            Console.WriteLine("Пользователь был удален успешно!");
+        }
+        else
+        {
+            await PrintErrorAsync(response); 
         }
     }
 

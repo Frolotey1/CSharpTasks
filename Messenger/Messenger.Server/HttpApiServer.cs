@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -65,14 +66,30 @@ public class HttpApiServer
                 await HandleRegisterAsync(context);
             else if (method == "POST" && path == "/api/auth/login")
                 await HandleLoginAsync(context);
-            else if (method == "GET" && path == "/api/auth/users")
+            else if (method == "GET" && path == "/api/users")
                 await HandleGetUsersAsync(context);
+            else if (path.StartsWith("/api/users") && int.TryParse(path.Substring(11),out int id))
+            {
+                switch(method)
+                {
+                    case "GET":
+                        await HandleGetUserByIdAsync(context, id);
+                        break;
+                    case "DELETE":
+                        await HandleDeleteUserByIdAsync(context, id);
+                        break;
+                    default:
+                        await SendJsonAsync(context.Response, 405, "Метод и запрос недоступны");
+                        break;
+                }
+            }
             else
-                await SendJsonAsync(context.Response, 401, "Not Found");
+                await SendJsonAsync(context.Response, 404, "Запрос и ответ не найден");
 
         }
         catch (Exception exc) {
             Console.WriteLine($"Ошибка HTTP-сервера: {exc.Message}");
+            await SendJsonAsync(context.Response, 500, new ErrorDto("Ошибка подключения сервера!"));
         } finally
         {
             Console.WriteLine($"Статус HTTP-запроса '{method} {path}': {response.StatusCode}");
@@ -104,6 +121,7 @@ public class HttpApiServer
         {
             Id = id,
             Username = request.Username,
+            PasswordHash = PasswordHasher.Hash(request.Password),
         };
 
         _users.TryAdd(request.Username,user);
@@ -117,11 +135,12 @@ public class HttpApiServer
 
         if (request is null || string.IsNullOrEmpty(request.Username) || string.IsNullOrEmpty(request.Password))
         {
-            await SendJsonAsync(context.Response, 409, new ErrorDto("Логин уже занят!"));
+            await SendJsonAsync(context.Response, 401, new ErrorDto("Неверный "));
             return;
         }
 
-        if(!_users.TryGetValue(request.Username,out var user))
+        if(!_users.TryGetValue(request.Username,out var user) || 
+            !PasswordHasher.Verify(request.Password,user.PasswordHash))
         {
             await SendJsonAsync(context.Response, 401, new ErrorDto("Неверный логин и пароль!"));
             return;
@@ -131,21 +150,78 @@ public class HttpApiServer
 
         _tokens.TryAdd(token, user.Id);
 
+        context.Response.AppendHeader("Set-Cookie",$"auth_token={token}; Path=/; HttpOnly");
         await SendJsonAsync(context.Response, 200, new LoginResponse(token,user));
     }
 
     private async Task HandleGetUsersAsync(HttpListenerContext context)
     {
-        string authHeader = context.Request.Headers["Authorization"] ?? "";
-
-        if (!authHeader.StartsWith("Bearer ") || !_tokens.ContainsKey(authHeader.Substring(7))) {
+        if (!IsAuthorized(context.Request, out _))
+        {
             await SendJsonAsync(context.Response, 401, new ErrorDto("Требуется авторизация!"));
             return;
         }
 
-        List<UserDto> usersList = _users.Values.ToList();
+        IEnumerable<UserDto> users = _users.Values;
 
-        await SendJsonAsync(context.Response, 200, usersList);
+        string? search = context.Request.QueryString["search"];
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            users = users.Where(u => u.Username.Contains(search, StringComparison.OrdinalIgnoreCase));
+        }
+
+        await SendJsonAsync(context.Response, 200, users.ToList());
+    }
+
+    private async Task HandleGetUserByIdAsync(HttpListenerContext context, int id)
+    {
+        if(!IsAuthorized(context.Request, out _))
+        {
+            await SendJsonAsync(context.Response, 401, new ErrorDto("Требуется авторизация!"));
+            return;
+        }
+
+        UserDto? user = _users.Values.FirstOrDefault(u => u.Id == id);
+
+        if (user is null)
+        {
+            await SendJsonAsync(context.Response, 404, new ErrorDto("Пользователь не найден!"));
+            return;
+        }
+
+        await SendJsonAsync(context.Response, 200, user);
+    }
+
+    private async Task HandleDeleteUserByIdAsync(HttpListenerContext context, int id)
+    {
+        if(!IsAuthorized(context.Request, out int currentUserId))
+        {
+            await SendJsonAsync(context.Response, 401, new ErrorDto("Требуется авторизация для удаления по ID!"));
+            return;
+        }
+
+        if(currentUserId != id)
+        {
+            await SendJsonAsync(context.Response, 403, "Вы можете удалить только свой профиль!");
+            return;
+        }
+
+        KeyValuePair<string,UserDto> userEntry = _users.FirstOrDefault(u => u.Value.Id == id);
+
+        if(userEntry.Value is null)
+        {
+            await SendJsonAsync(context.Response, 404, new ErrorDto("Пользователь не найден!"));
+            return;
+        }
+
+        _users.TryRemove(userEntry.Key, out _);
+
+        foreach (var tokenEntry in _tokens.Where(t => t.Value == id).ToList())
+            _tokens.TryRemove(tokenEntry.Key,out _);
+
+
+        await SendJsonAsync(context.Response, 200, "Пользователь был удален успешно!");
     }
 
     private async Task<T?> ReadJsonAsync<T>(HttpListenerRequest request) where T : class
@@ -175,5 +251,23 @@ public class HttpApiServer
         response.ContentLength64 = buffer.Length;
 
         await response.OutputStream.WriteAsync(buffer);
+    }
+
+    private bool IsAuthorized(HttpListenerRequest request, out int userId)
+    {
+        userId = 0;
+        string authHeader = request.Headers["Authorization"] ?? string.Empty;
+        string? token = string.Empty;
+
+        if (authHeader.StartsWith("Bearer "))
+            token = authHeader.Substring(7);
+
+        if (string.IsNullOrEmpty(token))
+            token = request.Cookies["auth_token"]?.Value;
+
+        if (string.IsNullOrEmpty(token))
+            return false;
+
+        return _tokens.TryGetValue(token, out userId);
     }
 }
