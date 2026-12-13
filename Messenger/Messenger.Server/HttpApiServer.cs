@@ -79,7 +79,7 @@ public class HttpApiServer
                         await HandleDeleteUserByIdAsync(context, id);
                         break;
                     default:
-                        await SendJsonAsync(context.Response, 405, "Метод и запрос недоступны");
+                        await SendJsonAsync(context.Response, 404, "Метод и запрос недоступны");
                         break;
                 }
             }
@@ -103,7 +103,7 @@ public class HttpApiServer
 
         if(request is null || string.IsNullOrEmpty(request.Username) || string.IsNullOrEmpty(request.Password))
         {
-            await SendJsonAsync(context.Response, 400, new ErrorDto("Пустой логин и пароль!"));
+            await SendJsonAsync(context.Response, 400, new ErrorDto("Пустой логин/пароль!"));
             return;
         }
 
@@ -111,7 +111,7 @@ public class HttpApiServer
 
         if(findUser)
         {
-            await SendJsonAsync(context.Response,409,new ErrorDto("Логин уже занят!"));
+            await SendJsonAsync(context.Response, 409, new ErrorDto("Логин занят!"));
             return;
         }
 
@@ -135,14 +135,14 @@ public class HttpApiServer
 
         if (request is null || string.IsNullOrEmpty(request.Username) || string.IsNullOrEmpty(request.Password))
         {
-            await SendJsonAsync(context.Response, 401, new ErrorDto("Неверный "));
+            await SendJsonAsync(context.Response, 400, new ErrorDto("Пустой логин или пароль"));
             return;
         }
 
         if(!_users.TryGetValue(request.Username,out var user) || 
             !PasswordHasher.Verify(request.Password,user.PasswordHash))
         {
-            await SendJsonAsync(context.Response, 401, new ErrorDto("Неверный логин и пароль!"));
+            await SendJsonAsync(context.Response, 401, new ErrorDto("Неверный логин/пароль!"));
             return;
         }
 
@@ -158,7 +158,7 @@ public class HttpApiServer
     {
         if (!IsAuthorized(context.Request, out _))
         {
-            await SendJsonAsync(context.Response, 401, new ErrorDto("Требуется авторизация!"));
+            await SendJsonAsync(context.Response, 401, new ErrorDto("Без токена!"));
             return;
         }
 
@@ -178,7 +178,7 @@ public class HttpApiServer
     {
         if(!IsAuthorized(context.Request, out _))
         {
-            await SendJsonAsync(context.Response, 401, new ErrorDto("Требуется авторизация!"));
+            await SendJsonAsync(context.Response, 401, new ErrorDto("Без токена!"));
             return;
         }
 
@@ -197,7 +197,7 @@ public class HttpApiServer
     {
         if(!IsAuthorized(context.Request, out int currentUserId))
         {
-            await SendJsonAsync(context.Response, 401, new ErrorDto("Требуется авторизация для удаления по ID!"));
+            await SendJsonAsync(context.Response, 401, new ErrorDto("Без токена!"));
             return;
         }
 
