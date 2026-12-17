@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 
 namespace Messenger.Server;
 
@@ -66,15 +67,15 @@ public static class UdpClientApp
         Console.WriteLine($"Текущие найденные серверы: {currentServersList}");
     }
 
-    public static async Task PresenceAsync(string host, string name)
+    public static async Task PresenceWithTokenAsync(string token)
     {
         using Socket socket = new Socket(AddressFamily.InterNetwork,
                                          SocketType.Dgram,
                                          ProtocolType.Udp);
 
-        IPEndPoint endPoint = new IPEndPoint(IPAddress.Parse(host), 5001);
+        IPEndPoint endPoint = new IPEndPoint(IPAddress.Parse("127.0.0.1"), 5001);
 
-        Console.WriteLine($"Клиент: {name} вошел в сеть. Нажмите [Enter] Для выхода");
+        Console.WriteLine($"Клиент в сети. Нажмите [Enter] Для выхода");
 
         using CancellationTokenSource cts = new();
 
@@ -83,7 +84,7 @@ public static class UdpClientApp
             {
                 while (!cts.IsCancellationRequested)
                 {
-                    Memory<byte> message = Encoding.UTF8.GetBytes($"ALIVE|{name}");
+                    Memory<byte> message = Encoding.UTF8.GetBytes($"ALIVE|{token}");
                     await socket.SendToAsync(message, SocketFlags.None, endPoint);
                     await Task.Delay(2000, cts.Token);
                 }
@@ -96,11 +97,10 @@ public static class UdpClientApp
 
         cts.Cancel();
 
-        Memory<byte> byeMessage = Encoding.UTF8.GetBytes($"BYE|{name}");
-
         try
         {
-            await socket.SendToAsync(byeMessage, SocketFlags.None, endPoint);
+            Memory<byte> bye = Encoding.UTF8.GetBytes($"BYE|{token}");
+            await socket.SendToAsync(bye, SocketFlags.None, endPoint);
             Console.WriteLine("Вы вышли из сети");
         }
         catch (OperationCanceledException) { }

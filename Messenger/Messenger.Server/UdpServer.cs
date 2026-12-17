@@ -6,23 +6,22 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using System.Threading.Tasks;
 
 namespace Messenger.Server;
 
 public class UdpServer
 {
-    private readonly int _port;
+    private readonly int _port = 0;
     private readonly string _serverName;
-    private readonly int _tcpPort;
+    private readonly AuthStore _authStore;
+    private readonly int _tcpPort = 0;
 
-    private static ConcurrentDictionary<string, DateTime> _onlineUsers = new();
-
-    public UdpServer(int port, string serverName, int tcpPort)
+    public UdpServer(int port, string serverName, int tcpPort, AuthStore authStore)
     {
         _port = port;
         _serverName = serverName;
         _tcpPort = tcpPort;
+        _authStore = authStore;
     }
 
     public async Task RunAsync()
@@ -81,33 +80,38 @@ public class UdpServer
 
         } else if(message.StartsWith("ALIVE|"))
         {
-
-            string name = message[6..].Trim();
-            if (string.IsNullOrEmpty(name))
-                return;
-
-            if (_onlineUsers.TryAdd(name, DateTime.UtcNow))
-            { 
-                Console.WriteLine($"[+] '{name}' в сети");
-                PrintOnlineList();
-            }
-            else
+            string token = message[6..].Trim();
+            if(_authStore.TryGetUserId(token, out int userId))
             {
-                _onlineUsers[name] = DateTime.UtcNow;
-            }
+                bool wasOnline = _authStore.IsOnline(userId);
+                _authStore.Heartbeat(userId);
 
+                if(!wasOnline)
+                {
+                    string name = _authStore.UserNames.GetValueOrDefault(userId, "?");
+                    Console.WriteLine($"[+] {name} в сети");
+                }
+            }
         } else if(message.StartsWith("BYE|"))
         {
 
-            string name = message[4..].Trim();
-            if (string.IsNullOrEmpty(name))
-                return;
-
-            if (_onlineUsers.TryRemove(name, out _))
+            string token = message[4..].Trim();
+            
+            if(_authStore.TryGetUserId(token, out int userId))
             {
-                Console.WriteLine($"[-] '{name}' вышел");
-                PrintOnlineList();
+                _authStore.SetOffline(userId);
+                string name = _authStore.UserNames.GetValueOrDefault(userId, "?");
+
+                Console.WriteLine($"[-] {name} вышел из сети");
             }
+        } else if(message.StartsWith("ONLINE_LIST"))
+        {
+            List<(int id, string Name, DateTime LastSeen)> list = _authStore.GetOnlineList();
+
+            string response = $"ONLINE|{string.Join(",",list.Select(x => x.Name))}";
+            Memory<byte> data = Encoding.UTF8.GetBytes(response);
+
+            await socket.SendToAsync(data,SocketFlags.None,remoteEndPoint);
         }
     }
 
@@ -119,21 +123,17 @@ public class UdpServer
         {
             DateTime now = DateTime.UtcNow;
 
-            foreach(var user in _onlineUsers)
+            foreach(var(userId, lastSeen) in _authStore.Online)
             {
-                if((now - user.Value).TotalSeconds >= 6)
+                if((now - lastSeen).TotalSeconds >= 6)
                 {
-                    if(_onlineUsers.TryRemove(user.Key, out _)) {
-                        Console.WriteLine($"[-] '{user.Key}' ушел по таймауту");
+                    if(_authStore.Online.TryRemove(userId, out _))
+                    {
+                        string name = _authStore.UserNames.GetValueOrDefault(userId, "?");
+                        Console.WriteLine($"[-] {name} ушел по таймауту");
                     }
                 }
             }
         }
-    }
-
-    private void PrintOnlineList()
-    {
-        string list = string.Join(",", _onlineUsers.Keys);
-        Console.WriteLine($"Текущий список онлайн: {list}");
     }
 }

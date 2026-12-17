@@ -1,14 +1,10 @@
-﻿using System;
-using System.Buffers;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Linq;
-using System.Net;
-using System.Runtime.CompilerServices;
+﻿using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Threading.Tasks;
+using Messenger.Server.Data;
+using Messenger.Server.Records;
+using Messenger.Server.Services;
 using Messenger.Shared;
 
 namespace Messenger.Server;
@@ -16,19 +12,23 @@ namespace Messenger.Server;
 public class HttpApiServer
 {
     private readonly HttpListener _httpListener = new();
-    private readonly ConcurrentDictionary<string, UserDto> _users = new();
-    private readonly ConcurrentDictionary<string, int> _tokens = new();
-    private int _nextId = 1;
+    private readonly AuthStore _authStore;
+    private readonly UserService _userService;
+    private readonly MessageService _messageService;
     private int _port = 0;
 
-    public HttpApiServer(int? port)
+    public HttpApiServer(int? port, AuthStore? authStore, UserService? userService, MessageService? messageService)
     {
         _port = port ?? throw new ArgumentNullException(nameof(port));
+        _authStore = authStore != null ? authStore : throw new ArgumentNullException(nameof(authStore));
+        _userService = userService != null ? userService : throw new ArgumentNullException(nameof(userService));
+        _messageService = messageService != null ? messageService : throw new ArgumentNullException(nameof(messageService));
     }
 
     public async Task StartAsync()
     {
-        _httpListener.Prefixes.Add($"http://localhost:{_port}/");
+
+        _httpListener.Prefixes.Add($"http://127.0.0.1:{_port}/");
         _httpListener.Start();
 
         Console.WriteLine($"HTTP сервер запустился по порту: {_port}");
@@ -68,9 +68,9 @@ public class HttpApiServer
                 await HandleLoginAsync(context);
             else if (method == "GET" && path == "/api/users")
                 await HandleGetUsersAsync(context);
-            else if (path.StartsWith("/api/users") && int.TryParse(path.Substring(11),out int id))
+            else if (path.StartsWith("/api/users") && int.TryParse(path.Substring(11), out int id))
             {
-                switch(method)
+                switch (method)
                 {
                     case "GET":
                         await HandleGetUserByIdAsync(context, id);
@@ -83,13 +83,20 @@ public class HttpApiServer
                         break;
                 }
             }
+            else if (method == "GET" && path == "/api/messages/dialog")
+                await HandleGetDialogAsync(context);
+            else if (method == "GET" && path == "/api/messages/search")
+                await HandleSearchMessagesAsync(context);
+            else if (method == "GET" && path == "/api/messages/top-users")
+                await HandleTopUsersAsync(context);
+            else if (method == "GET" && path == "/api/messages/compare")
+                await HandleCompareIncludeAndSelectAsync(context);
             else
                 await SendJsonAsync(context.Response, 404, "Запрос и ответ не найден");
 
         }
         catch (Exception exc) {
-            Console.WriteLine($"Ошибка HTTP-сервера: {exc.Message}");
-            await SendJsonAsync(context.Response, 500, new ErrorDto("Ошибка подключения сервера!"));
+            await SendJsonAsync(context.Response, 500, new ErrorDto($"Ошибка HTTP-сервера: {exc.Message}"));
         } finally
         {
             Console.WriteLine($"Статус HTTP-запроса '{method} {path}': {response.StatusCode}");
@@ -107,26 +114,15 @@ public class HttpApiServer
             return;
         }
 
-        bool findUser = _users.Values.Any(u => u.Username.Equals(request.Username,StringComparison.OrdinalIgnoreCase));
+        User user = await _userService.RegisterAsync(request.Username,request.Password);
 
-        if(findUser)
+        UserDto registryUser = new UserDto
         {
-            await SendJsonAsync(context.Response, 409, new ErrorDto("Логин занят!"));
-            return;
-        }
-
-        int id = Interlocked.Increment(ref _nextId);
-
-        UserDto user = new UserDto
-        {
-            Id = id,
-            Username = request.Username,
-            PasswordHash = PasswordHasher.Hash(request.Password),
+            Id = user.Id,
+            Username = user.UserName
         };
 
-        _users.TryAdd(request.Username,user);
-
-        await SendJsonAsync(context.Response, 201, user);
+        await SendJsonAsync(context.Response, 201, registryUser);
     }
 
     private async Task HandleLoginAsync(HttpListenerContext context)
@@ -139,19 +135,26 @@ public class HttpApiServer
             return;
         }
 
-        if(!_users.TryGetValue(request.Username,out var user) || 
-            !PasswordHasher.Verify(request.Password,user.PasswordHash))
+        User? user = await _userService.LoginAsync(request.Username,request.Password);
+
+        if(user is null)
         {
-            await SendJsonAsync(context.Response, 401, new ErrorDto("Неверный логин/пароль!"));
+            await SendJsonAsync(context.Response, 401, new ErrorDto("Неверный логин/пароль"));
             return;
         }
 
-        string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        string token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
-        _tokens.TryAdd(token, user.Id);
+        UserDto loginUser = new UserDto
+        { 
+            Id = user.Id,
+            Username = user.UserName
+        };
+
+        _authStore.RegisterToken(token, loginUser.Id, loginUser.Username);
 
         context.Response.AppendHeader("Set-Cookie",$"auth_token={token}; Path=/; HttpOnly");
-        await SendJsonAsync(context.Response, 200, new LoginResponse(token,user));
+        await SendJsonAsync(context.Response, 200, new LoginResponse(token,loginUser));
     }
 
     private async Task HandleGetUsersAsync(HttpListenerContext context)
@@ -162,7 +165,13 @@ public class HttpApiServer
             return;
         }
 
-        IEnumerable<UserDto> users = _users.Values;
+        List<User> allLoginUsers = await _userService.GetAllAsync();
+
+        IEnumerable<UserDto> users = allLoginUsers.Select(user => new UserDto 
+        {
+            Id = user.Id,
+            Username = user.UserName
+        });
 
         string? search = context.Request.QueryString["search"];
 
@@ -182,9 +191,9 @@ public class HttpApiServer
             return;
         }
 
-        UserDto? user = _users.Values.FirstOrDefault(u => u.Id == id);
+        User? user = await _userService.GetUserByIdAsync(id);
 
-        if (user is null)
+        if(user is null)
         {
             await SendJsonAsync(context.Response, 404, new ErrorDto("Пользователь не найден!"));
             return;
@@ -203,25 +212,108 @@ public class HttpApiServer
 
         if(currentUserId != id)
         {
-            await SendJsonAsync(context.Response, 403, "Вы можете удалить только свой профиль!");
+            await SendJsonAsync(context.Response, 403, new ErrorDto("Вы можете удалить только свой профиль!"));
             return;
         }
 
-        KeyValuePair<string,UserDto> userEntry = _users.FirstOrDefault(u => u.Value.Id == id);
-
-        if(userEntry.Value is null)
+        try
         {
-            await SendJsonAsync(context.Response, 404, new ErrorDto("Пользователь не найден!"));
+            bool deleted = await _userService.DeleteUserByIdAsync(id);
+
+            if(!deleted)
+            {
+                await SendJsonAsync(context.Response, 404, new ErrorDto("Пользователь не найден для удаления!"));
+                return;
+            }
+        } catch (InvalidOperationException exc)
+        {
+            await SendJsonAsync(context.Response, 500, new ErrorDto(exc.Message));
             return;
         }
 
-        _users.TryRemove(userEntry.Key, out _);
-
-        foreach (var tokenEntry in _tokens.Where(t => t.Value == id).ToList())
-            _tokens.TryRemove(tokenEntry.Key,out _);
-
+        _authStore.RemoveUserTokens(id);
 
         await SendJsonAsync(context.Response, 200, "Пользователь был удален успешно!");
+    }
+
+    private async Task HandleGetDialogAsync(HttpListenerContext context)
+    {
+        if (!IsAuthorized(context.Request, out _))
+        {
+            await SendJsonAsync(context.Response, 401, new ErrorDto("Без токена!"));
+            return; 
+        }
+
+        string? userAStr = context.Request.QueryString["userA"];
+        string? userBStr = context.Request.QueryString["userB"];
+        string? takeStr = context.Request.QueryString["take"];
+        string? beforeIdStr = context.Request.QueryString["beforeId"];
+
+        if (!int.TryParse(userAStr, out int userA) || !int.TryParse(userBStr, out int userB))
+        {
+            await SendJsonAsync(context.Response, 400, new ErrorDto("Параметры userA и userB должны быть числами!"));
+            return;
+        }
+
+        int take = int.TryParse(takeStr, out int t) ? t : 50;
+        int? beforeId = int.TryParse(beforeIdStr, out int b) ? b : null;
+
+        List<MessageView> dialogs = await _messageService.GetDialogAsync(userA, userB, take, beforeId);
+
+        await SendJsonAsync(context.Response, 200, dialogs);
+    }
+
+    private async Task HandleTopUsersAsync(HttpListenerContext context)
+    {
+        if (!IsAuthorized(context.Request, out _))
+        {
+            await SendJsonAsync(context.Response, 401, new ErrorDto("Без токена!"));
+            return;
+        }
+
+        List<TopUser> top = await _messageService.GetTopUsersAsync();
+
+        await SendJsonAsync(context.Response, 200, top);
+    }
+
+    private async Task HandleSearchMessagesAsync(HttpListenerContext context)
+    {
+        if (!IsAuthorized(context.Request, out _))
+        {
+            await SendJsonAsync(context.Response, 401, new ErrorDto("Без токена!"));
+            return;
+        }
+
+        string? query = context.Request.QueryString["q"];
+
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            await SendJsonAsync(context.Response, 404, new ErrorDto("Нужен параметр q"));
+            return;
+        }
+
+        var found = await _messageService.SearchMessagesAsync(query);
+
+        await SendJsonAsync(context.Response, 200, found);
+    }
+
+    private async Task HandleCompareIncludeAndSelectAsync(HttpListenerContext context)
+    {
+        if (!IsAuthorized(context.Request, out _))
+        {
+            await SendJsonAsync(context.Response, 401, new ErrorDto("Без токена!"));
+            return;
+        }
+
+        var withInclude = await _messageService.GetMessagesWithIncludeAsync();
+        var withSelect = await _messageService.GetMessagesWithSelectAsync();
+
+        await SendJsonAsync(context.Response, 200, new
+        {
+            includeCount = withInclude.Count,
+            selectCount = withSelect.Count,
+            note = "Сравни SQL-запросы в консоли сервера"
+        });
     }
 
     private async Task<T?> ReadJsonAsync<T>(HttpListenerRequest request) where T : class
@@ -245,7 +337,9 @@ public class HttpApiServer
     {
         response.StatusCode = statusCode;
         response.ContentType = "application/json; charset=utf-8";
-        string json = JsonSerializer.Serialize(data);
+
+        JsonSerializerOptions options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        string json = JsonSerializer.Serialize(data,options);
 
         Memory<byte> buffer = Encoding.UTF8.GetBytes(json);
         response.ContentLength64 = buffer.Length;
@@ -268,6 +362,6 @@ public class HttpApiServer
         if (string.IsNullOrEmpty(token))
             return false;
 
-        return _tokens.TryGetValue(token, out userId);
+        return _authStore.TryGetUserId(token, out _);
     }
 }

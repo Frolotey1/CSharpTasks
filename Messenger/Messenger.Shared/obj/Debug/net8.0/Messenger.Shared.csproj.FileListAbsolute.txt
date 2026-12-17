@@ -1,0 +1,13 @@
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\bin\Debug\net8.0\Messenger.Shared.deps.json
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\bin\Debug\net8.0\Messenger.Shared.dll
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\bin\Debug\net8.0\Messenger.Shared.pdb
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\obj\Debug\net8.0\Messenger.Shared.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\obj\Debug\net8.0\Messenger.Shared.AssemblyInfoInputs.cache
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\obj\Debug\net8.0\Messenger.Shared.AssemblyInfo.cs
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\obj\Debug\net8.0\Messenger.Shared.csproj.CoreCompileInputs.cache
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\obj\Debug\net8.0\Messenger.Shared.sourcelink.json
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\obj\Debug\net8.0\Messenger.Shared.dll
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\obj\Debug\net8.0\refint\Messenger.Shared.dll
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\obj\Debug\net8.0\Messenger.Shared.pdb
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\obj\Debug\net8.0\ref\Messenger.Shared.dll
+C:\Users\frolo\CSharpTasks\Messenger\Messenger.Shared\obj\Debug\net8.0\Messenge.8E25D713.Up2Date

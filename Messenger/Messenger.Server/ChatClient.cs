@@ -8,15 +8,16 @@ using System.Text;
 using System.Threading.Tasks;
 
 namespace Messenger.Server;
+
 public class ChatClient
 {
-    public static async Task RunAsync(string host, string name)
+    public static async Task RunWithTokenAsync(string token)
     {
         using Socket socket = new Socket(AddressFamily.InterNetwork,
                                          SocketType.Stream, 
                                          ProtocolType.Tcp);
 
-        IPEndPoint endPoint = new IPEndPoint(IPAddress.Parse(host), 5000);
+        IPEndPoint endPoint = new IPEndPoint(IPAddress.Parse("127.0.0.1"), 5000);
 
         try
         {
@@ -28,7 +29,7 @@ public class ChatClient
         }
 
         using NetworkStream stream = new NetworkStream(socket,ownsSocket: true);
-        await FrameIO.WriteFrameAsync(stream, name);
+        await FrameIO.WriteFrameAsync(stream, $"AUTH|{token}");
 
         using CancellationTokenSource cts = new CancellationTokenSource();
 

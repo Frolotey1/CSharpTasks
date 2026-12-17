@@ -1,0 +1,23 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v8.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v8.0": {
+      "Messenger.Shared/1.0.0": {
+        "runtime": {
+          "Messenger.Shared.dll": {}
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Messenger.Shared/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

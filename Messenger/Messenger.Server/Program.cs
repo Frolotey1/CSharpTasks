@@ -1,6 +1,8 @@
 ﻿using Messenger.Server;
+using Messenger.Server.Data;
+using Messenger.Server.Services;
 
-if(args.Length == 0)
+if (args.Length == 0)
 {
     Console.Write("Доступны следующие команды: 1) server\n2) client <host>\n3) chat-server\n4) chat-client <host> <name>");
     return;
@@ -14,36 +16,47 @@ switch (args[0])
     case "client" when args.Length >= 2:
         EchoClient.Run(args[1]);
         break;
-    case "chat-server":
-        await ChatServer.RunAsync();
-        break;
-    case "chat-client" when args.Length >= 3:
-        await ChatClient.RunAsync(args[1], args[2]);
-        break;
-    case "udp-server":
-        var udpServer = new UdpServer(5001,"Класс-101",5000);
+    case "user-client" when args.Length >= 3:
+        string userName = args[1];
+        string password = args[2];
 
-        await udpServer.RunAsync();
+        HttpApiClient hac = new HttpApiClient($"http://127.0.0.1:8080");
+        string? token = await hac.LoginWithCredentialAsync(userName,password);
+
+        if(string.IsNullOrEmpty(token))
+        {
+            Console.WriteLine("Не удалось войти!");
+            return;
+        }
+
+        await Task.WhenAll(
+            ChatClient.RunWithTokenAsync(token),
+            UdpClientApp.PresenceWithTokenAsync(token)
+        );
+
         break;
     case "discover-client":
         await UdpClientApp.DiscoverAsync();
         break;
-    case "presence-client" when args.Length >= 3:
-        await UdpClientApp.PresenceAsync(args[1], args[2]);
-        break;
     case "full-server":
-        var chatServerTask = ChatServer.RunAsync();
-        var _udpServer = new UdpServer(5001, "Класс-101", 5000);
-        var udpServerTask = _udpServer.RunAsync();
+        AuthStore authStore = new AuthStore();
+        UserService userService = new UserService();
+        MessageService messageService = new MessageService();
 
-        await Task.WhenAll(chatServerTask, udpServerTask);
-        break;
-    case "http-server":
-        HttpApiServer httpApiServer = new HttpApiServer(8080);
-        await httpApiServer.StartAsync();
+        await using (var db = new MessengerDbContext())
+            await db.Database.EnsureCreatedAsync();
+
+        HttpApiServer hap = new HttpApiServer(8080, authStore, userService, messageService);
+        UdpServer us = new UdpServer(5001, "Класс-101", 5000, authStore);
+
+        await Task.WhenAll(
+            hap.StartAsync(),
+            us.RunAsync(),
+            ChatServer.RunAsync(authStore, messageService)
+        );
         break;
     case "http-client":
-        HttpApiClient httpApiClient = new HttpApiClient("http://localhost:8080");
+        HttpApiClient httpApiClient = new HttpApiClient($"http://127.0.0.1:8080");
         await httpApiClient.RunAsync();
         break;
 }

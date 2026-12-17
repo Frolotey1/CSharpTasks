@@ -1,11 +1,10 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Net.Http.Json;
-using System.Text;
-using System.Threading.Tasks;
-using System.Net.Http.Headers;
+﻿using Messenger.Server.Records;
+using Messenger.Server.Services;
 using Messenger.Shared;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace Messenger.Server;
 
@@ -33,6 +32,10 @@ public class HttpApiClient
                          "4) Вывести пользователя по ID",
                          "5) Удалить пользователя по ID",
                          "6) Поиск пользователя по имени",
+                         "7) Показать диалог с пагинацией",
+                         "8) Топ-3 активных пользователя",
+                         "9) Поиск сообщений в подстроке",
+                         "10) Сравнить Include и Select",
                          "0) Выход"];
 
         string result = string.Join("\n",menu);
@@ -78,6 +81,18 @@ public class HttpApiClient
                         break;
                     case "6":
                         await SearchUsersAsync();
+                        break;
+                    case "7":
+                        await GetDialogAsync();
+                        break;
+                    case "8":
+                        await GetTopUsersAsync();
+                        break;
+                    case "9":
+                        await SearchMessagesAsync();
+                        break;
+                    case "10":
+                        await CompareIncludeAndSelectAsync();
                         break;
                     default:
                         Console.WriteLine("Неизвестное действие!");
@@ -125,11 +140,11 @@ public class HttpApiClient
 
         var response = await _httpClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(login!, password!));
 
-        if(response.IsSuccessStatusCode)
+        if (response.IsSuccessStatusCode)
         {
             LoginResponse? data = await response.Content.ReadFromJsonAsync<LoginResponse>();
 
-            if(data is null)
+            if (data is null)
             {
                 Console.WriteLine("Не удалость считать результат авторизации пользователя!");
                 return;
@@ -138,12 +153,43 @@ public class HttpApiClient
             _token = data.Token;
             UserDto user = data.User;
 
-            _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",_token);
+            _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _token);
 
             Console.WriteLine($"Пользователь под именем '{user.Username}' авторизован!");
-        } else
+        }
+        else
         {
             await PrintErrorAsync(response);
+        }
+    }
+
+    public async Task<string?> LoginWithCredentialAsync(string userName, string password)
+    {
+        try
+        {
+            var response = await _httpClient.PostAsJsonAsync("/api/auth/login", 
+                                                             new LoginRequest(userName,password));
+
+            if(!response.IsSuccessStatusCode)
+            {
+                await PrintErrorAsync(response);
+                return null;
+            }
+
+            JsonSerializerOptions options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            LoginResponse? data = await response.Content.ReadFromJsonAsync<LoginResponse>(options);
+
+            if (data is null || string.IsNullOrEmpty(data.Token))
+                return null;
+
+            _token = data.Token;
+            _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue($"Bearer", _token);
+
+            return _token;
+        } catch (HttpRequestException exc)
+        {
+            Console.WriteLine($"Ошибка сервера: {exc.Message}");
+            return null;
         }
     }
 
@@ -271,6 +317,154 @@ public class HttpApiClient
         else
         {
             await PrintErrorAsync(response); 
+        }
+    }
+
+    private async Task GetDialogAsync()
+    {
+        if (string.IsNullOrEmpty(_token))
+        {
+            Console.WriteLine("Вы не авторизованы. Нажмите 2 для авторизации!");
+            return;
+        }
+
+        Console.Write("ID первого пользователя: ");
+        if (!int.TryParse(Console.ReadLine(), out int userA))
+        {
+            Console.WriteLine("Неверный ID!");
+            return;
+        }
+
+        Console.Write("ID второго пользователя: ");
+        if (!int.TryParse(Console.ReadLine(), out int userB))
+        {
+            Console.WriteLine("Неверный ID!");
+            return;
+        }
+
+        Console.Write("Сколько сообщений вывести (take): ");
+        int take = int.TryParse(Console.ReadLine(), out int t) ? t : 20;
+
+        Console.Write("ID, до которого грузить (Enter - пропустить): ");
+        string? beforeInput = Console.ReadLine();
+        int? beforeId = int.TryParse(beforeInput, out int b) ? b : null;
+
+        string url = $"/api/messages/dialog?userA={userA}&userB={userB}&take={take}";
+
+        if (beforeId is not null)
+            url += $"&beforeId={beforeId}";
+
+        var response = await _httpClient.GetAsync(url);
+
+        if (response.IsSuccessStatusCode)
+        {
+            List<MessageView>? dialogs = await response.Content.ReadFromJsonAsync<List<MessageView>>();
+
+            if (dialogs is null || dialogs.Count == 0)
+            {
+                Console.WriteLine("Сообщений нет.");
+                return;
+            }
+
+            foreach (var d in dialogs)
+                Console.WriteLine($"[{d.CreatedAt:HH:mm}] {d.Sender}: {d.Text}");
+        }
+        else
+        {
+            await PrintErrorAsync(response);
+        }
+    }
+
+    private async Task GetTopUsersAsync()
+    {
+        if(string.IsNullOrEmpty(_token))
+        {
+            Console.WriteLine("Вы не авторизованы. Нажмите 2 для авторизации!");
+            return;
+        }
+
+        var response = await _httpClient.GetAsync("/api/messages/top-users");
+
+        if (response.IsSuccessStatusCode)
+        {
+            List<TopUser>? topUsers = await response.Content.ReadFromJsonAsync<List<TopUser>>();
+
+            if (topUsers is null || topUsers.Count == 0)
+            {
+                Console.WriteLine("Не удалось считать топ-3 активных пользователей!");
+                return;
+            }
+
+            foreach (var user in topUsers)
+            {
+                Console.WriteLine($"ID: {user.UserId} | " +
+                    $"              Пользователь: {user.UserName} | " +
+                    $"              Кол-во сообщений: {user.MessageCount}");
+            }
+        }
+        else
+            await PrintErrorAsync(response);
+
+    }
+
+    private async Task SearchMessagesAsync()
+    {
+        if (string.IsNullOrEmpty(_token))
+        {
+            Console.WriteLine("Вы не авторизованы. Нажмите 2 для авторизации!");
+            return;
+        }
+
+        Console.Write("Введите подстроку для поиска: ");
+        string? query = Console.ReadLine();
+
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            Console.WriteLine("Пустой запрос!");
+            return;
+        }
+
+        var response = await _httpClient.GetAsync($"/api/messages/search?q={Uri.EscapeDataString(query)}");
+
+        if (response.IsSuccessStatusCode)
+        {
+            List<MessageView>? messages = await response.Content.ReadFromJsonAsync<List<MessageView>>();
+
+            if (messages is null || messages.Count == 0)
+            {
+                Console.WriteLine("Ничего не найдено.");
+                return;
+            }
+
+            Console.WriteLine($"Найдено сообщений: {messages.Count}");
+            foreach (var m in messages)
+                Console.WriteLine($"[{m.CreatedAt:HH:mm}] {m.Sender}: {m.Text}");
+        }
+        else
+        {
+            await PrintErrorAsync(response);
+        }
+    }
+
+    private async Task CompareIncludeAndSelectAsync()
+    {
+        if (string.IsNullOrEmpty(_token))
+        {
+            Console.WriteLine("Вы не авторизованы. Нажмите 2 для авторизации!");
+            return;
+        }
+
+        var response = await _httpClient.GetAsync("/api/messages/compare");
+
+        if (response.IsSuccessStatusCode)
+        {
+            Console.WriteLine("Запросы выполнены. Откройте консоль сервера и сравните SQL:");
+            Console.WriteLine("  Include — SELECT всех колонок (включая PasswordHash/PasswordSalt)");
+            Console.WriteLine("  Select  — SELECT только Id, UserName, Text, SentAt");
+        }
+        else
+        {
+            await PrintErrorAsync(response);
         }
     }
 
