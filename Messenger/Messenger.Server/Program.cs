@@ -1,6 +1,8 @@
 ﻿using Messenger.Server;
 using Messenger.Server.Data;
 using Messenger.Server.Services;
+using Microsoft.EntityFrameworkCore;
+using System.Runtime.InteropServices.Marshalling;
 
 if (args.Length == 0)
 {
@@ -21,9 +23,9 @@ switch (args[0])
         string password = args[2];
 
         HttpApiClient hac = new HttpApiClient($"http://127.0.0.1:8080");
-        string? token = await hac.LoginWithCredentialAsync(userName,password);
+        string? token = await hac.LoginWithCredentialAsync(userName, password);
 
-        if(string.IsNullOrEmpty(token))
+        if (string.IsNullOrEmpty(token))
         {
             Console.WriteLine("Не удалось войти!");
             return;
@@ -43,8 +45,17 @@ switch (args[0])
         UserService userService = new UserService();
         MessageService messageService = new MessageService();
 
-        await using (var db = new MessengerDbContext())
-            await db.Database.EnsureCreatedAsync();
+        await using (MessengerDbContext db = new MessengerDbContext()) 
+        {
+            List<string> pending = (await db.Database.GetPendingMigrationsAsync()).ToList();
+            if (pending.Any())
+                Console.WriteLine($"Не применённые миграции:\n{string.Join("\n", pending)}");
+            else
+                Console.WriteLine("Новых миграций нет");
+
+            await db.Database.MigrateAsync();
+            Console.WriteLine("База данных обновлена!");
+        }
 
         HttpApiServer hap = new HttpApiServer(8080, authStore, userService, messageService);
         UdpServer us = new UdpServer(5001, "Класс-101", 5000, authStore);

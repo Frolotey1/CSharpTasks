@@ -22,7 +22,7 @@ public class MessageService
             {
                 SenderId = senderId,
                 RecipientId = recipientId,
-                Text = text,
+                Body = text,
                 SentAt = DateTime.UtcNow
             };
 
@@ -47,7 +47,7 @@ public class MessageService
                 OrderByDescending(m => m.Id).
                 Take(take).
                 OrderBy(m => m.Id).
-                Select(m => new MessageView(m.Id,m.Sender!.UserName,m.Text,m.SentAt)).
+                Select(m => new MessageView(m.Id,m.Sender!.UserName,m.Body,m.SentAt)).
                 ToListAsync();
     }
 
@@ -65,7 +65,7 @@ public class MessageService
             .OrderByDescending(m => m.Id)
             .Take(take)
             .OrderBy(m => m.Id)
-            .Select(m => new MessageView(m.SenderId, m.Sender!.UserName, m.Text, m.SentAt))
+            .Select(m => new MessageView(m.SenderId, m.Sender!.UserName, m.Body, m.SentAt))
             .ToListAsync();
     }
 
@@ -97,10 +97,10 @@ public class MessageService
         string pattern = $"%{substring}%";
 
         return await db.Messages
-            .Where(m => EF.Functions.Like(m.Text, pattern))
+            .Where(m => EF.Functions.Like(m.Body, pattern))
             .OrderByDescending(m => m.Id)
             .Take(5)
-            .Select(m => new MessageView(m.SenderId, m.Sender!.UserName, m.Text, m.SentAt))
+            .Select(m => new MessageView(m.SenderId, m.Sender!.UserName, m.Body, m.SentAt))
             .ToListAsync();
     }
 
@@ -123,7 +123,7 @@ public class MessageService
                      .OrderByDescending(m => m.Id)
                      .Take(5)
                      .OrderBy(m => m.Id)
-                     .Select(m => new MessageView(m.Id, m.Sender!.UserName, m.Text, m.SentAt))
+                     .Select(m => new MessageView(m.Id, m.Sender!.UserName, m.Body, m.SentAt))
                      .ToListAsync();
     }
 }
