@@ -305,8 +305,8 @@ public class HttpApiServer
             return;
         }
 
-        var withInclude = await _messageService.GetMessagesWithIncludeAsync();
-        var withSelect = await _messageService.GetMessagesWithSelectAsync();
+        List<Message> withInclude = await _messageService.GetMessagesWithIncludeAsync();
+        List<MessageView> withSelect = await _messageService.GetMessagesWithSelectAsync();
 
         await SendJsonAsync(context.Response, 200, new
         {
